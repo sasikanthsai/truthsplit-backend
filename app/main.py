@@ -17,7 +17,10 @@ app = FastAPI(
         "An Agentic AI system for analyzing, comparing, "
         "investigating and synthesizing research papers."
     ),
-    version="1.0.0"
+    version="1.0.0",
+    docs_url="/docs",
+    redoc_url="/redoc",
+    openapi_url="/openapi.json"
 )
 
 
@@ -68,7 +71,7 @@ async def global_exception_handler(
 # HOME ENDPOINT
 # ==================================================
 
-@app.get("/")
+@app.api_route("/", methods=["GET", "HEAD"])
 def home():
 
     return {
@@ -89,7 +92,7 @@ def home():
 # HEALTH CHECK
 # ==================================================
 
-@app.get("/health")
+@app.api_route("/health", methods=["GET", "HEAD"])
 def health():
 
     return {
@@ -427,16 +430,8 @@ async def compare_papers(
         # CHECK WORKFLOW SUCCESS
         # ==========================================
 
-        # The orchestrator returns:
-        # {
-        #     "workflow_status": {...},
-        #     "results": {...}
-        # }
-
         workflow_success = True
 
-        # If workflow_status explicitly contains success=False,
-        # treat the workflow as failed.
         if isinstance(workflow_status, dict):
 
             if workflow_status.get("success") is False:
@@ -447,8 +442,6 @@ async def compare_papers(
 
                 workflow_success = False
 
-        # If there is an explicit top-level success field,
-        # respect it.
         if "success" in workflow_result:
 
             workflow_success = workflow_result.get("success")
