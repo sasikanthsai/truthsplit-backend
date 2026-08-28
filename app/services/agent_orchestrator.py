@@ -7,14 +7,15 @@ from app.agents.reliability_agent import assess_reliability
 from app.agents.synthesis_agent import create_final_synthesis
 
 
+# ==================================================
+# HELPER FUNCTIONS
+# ==================================================
+
 def get_timestamp():
     return datetime.now().isoformat()
 
 
-def create_agent_status(
-    agent_name: str
-) -> dict:
-
+def create_agent_status(agent_name: str) -> dict:
     return {
         "agent": agent_name,
         "status": "pending",
@@ -23,6 +24,66 @@ def create_agent_status(
         "error": None
     }
 
+
+def mark_agent_running(
+    workflow_status: dict,
+    agent_key: str
+):
+    workflow_status[agent_key]["status"] = "running"
+    workflow_status[agent_key]["started_at"] = get_timestamp()
+    workflow_status[agent_key]["error"] = None
+
+
+def mark_agent_completed(
+    workflow_status: dict,
+    agent_key: str
+):
+    workflow_status[agent_key]["status"] = "completed"
+    workflow_status[agent_key]["completed_at"] = get_timestamp()
+
+
+def mark_agent_failed(
+    workflow_status: dict,
+    agent_key: str,
+    error
+):
+    workflow_status[agent_key]["status"] = "failed"
+    workflow_status[agent_key]["completed_at"] = get_timestamp()
+    workflow_status[agent_key]["error"] = str(error)
+
+
+def validate_agent_result(
+    result,
+    agent_name: str
+):
+    """
+    Ensure the agent returned valid data and did not
+    silently return an error dictionary.
+    """
+
+    if result is None:
+        raise RuntimeError(
+            f"{agent_name} returned no result."
+        )
+
+    if not isinstance(result, dict):
+        raise RuntimeError(
+            f"{agent_name} returned an invalid result type: "
+            f"{type(result).__name__}"
+        )
+
+    if result.get("error"):
+        raise RuntimeError(
+            f"{agent_name} failed: "
+            f"{result.get('error')}"
+        )
+
+    return result
+
+
+# ==================================================
+# MAIN TRUTHSPLIT WORKFLOW
+# ==================================================
 
 def run_truthsplit_workflow(
     paper_a_text: str,
@@ -62,207 +123,256 @@ def run_truthsplit_workflow(
 
     results = {}
 
-    # ==========================================
+    # ==================================================
     # AGENT 1A - PAPER A ANALYSIS
-    # ==========================================
+    # ==================================================
 
     try:
 
-        workflow_status[
+        print("\n" + "-" * 70)
+        print("[1/6] ANALYZING PAPER A")
+        print("-" * 70)
+
+        mark_agent_running(
+            workflow_status,
             "paper_a_analysis"
-        ]["status"] = "running"
+        )
 
-        workflow_status[
-            "paper_a_analysis"
-        ]["started_at"] = get_timestamp()
-
-        print("\n[1/6] Analyzing Paper A...")
-
-        results["paper_a_analysis"] = analyze_paper(
+        result = analyze_paper(
             paper_a_text
         )
 
-        workflow_status[
+        results[
             "paper_a_analysis"
-        ]["status"] = "completed"
+        ] = validate_agent_result(
+            result,
+            "Paper Analysis Agent - Paper A"
+        )
 
-        workflow_status[
+        mark_agent_completed(
+            workflow_status,
             "paper_a_analysis"
-        ]["completed_at"] = get_timestamp()
+        )
+
+        print(
+            "[1/6] Paper A analysis completed successfully."
+        )
 
     except Exception as error:
 
-        workflow_status[
-            "paper_a_analysis"
-        ]["status"] = "failed"
+        mark_agent_failed(
+            workflow_status,
+            "paper_a_analysis",
+            error
+        )
 
-        workflow_status[
-            "paper_a_analysis"
-        ]["error"] = str(error)
+        print(
+            f"\nPaper A Analysis FAILED: {error}"
+        )
 
-        raise
+        raise RuntimeError(
+            f"Paper A analysis failed: {error}"
+        )
 
 
-    # ==========================================
+    # ==================================================
     # AGENT 1B - PAPER B ANALYSIS
-    # ==========================================
+    # ==================================================
 
     try:
 
-        workflow_status[
+        print("\n" + "-" * 70)
+        print("[2/6] ANALYZING PAPER B")
+        print("-" * 70)
+
+        mark_agent_running(
+            workflow_status,
             "paper_b_analysis"
-        ]["status"] = "running"
+        )
 
-        workflow_status[
-            "paper_b_analysis"
-        ]["started_at"] = get_timestamp()
-
-        print("\n[2/6] Analyzing Paper B...")
-
-        results["paper_b_analysis"] = analyze_paper(
+        result = analyze_paper(
             paper_b_text
         )
 
-        workflow_status[
+        results[
             "paper_b_analysis"
-        ]["status"] = "completed"
+        ] = validate_agent_result(
+            result,
+            "Paper Analysis Agent - Paper B"
+        )
 
-        workflow_status[
+        mark_agent_completed(
+            workflow_status,
             "paper_b_analysis"
-        ]["completed_at"] = get_timestamp()
+        )
+
+        print(
+            "[2/6] Paper B analysis completed successfully."
+        )
 
     except Exception as error:
 
-        workflow_status[
-            "paper_b_analysis"
-        ]["status"] = "failed"
+        mark_agent_failed(
+            workflow_status,
+            "paper_b_analysis",
+            error
+        )
 
-        workflow_status[
-            "paper_b_analysis"
-        ]["error"] = str(error)
+        print(
+            f"\nPaper B Analysis FAILED: {error}"
+        )
 
-        raise
+        raise RuntimeError(
+            f"Paper B analysis failed: {error}"
+        )
 
 
-    # ==========================================
+    # ==================================================
     # AGENT 2 - CONTRADICTION DETECTION
-    # ==========================================
+    # ==================================================
 
     try:
 
-        workflow_status[
-            "contradiction_detection"
-        ]["status"] = "running"
+        print("\n" + "-" * 70)
+        print("[3/6] DETECTING CONTRADICTIONS")
+        print("-" * 70)
 
-        workflow_status[
+        mark_agent_running(
+            workflow_status,
             "contradiction_detection"
-        ]["started_at"] = get_timestamp()
+        )
 
-        print("\n[3/6] Detecting contradictions...")
+        result = detect_contradiction(
+
+            results[
+                "paper_a_analysis"
+            ],
+
+            results[
+                "paper_b_analysis"
+            ]
+        )
 
         results[
             "contradiction_analysis"
-        ] = detect_contradiction(
-
-            results["paper_a_analysis"],
-
-            results["paper_b_analysis"]
+        ] = validate_agent_result(
+            result,
+            "Contradiction Detection Agent"
         )
 
-        workflow_status[
+        mark_agent_completed(
+            workflow_status,
             "contradiction_detection"
-        ]["status"] = "completed"
+        )
 
-        workflow_status[
-            "contradiction_detection"
-        ]["completed_at"] = get_timestamp()
+        print(
+            "[3/6] Contradiction detection completed successfully."
+        )
 
     except Exception as error:
 
-        workflow_status[
-            "contradiction_detection"
-        ]["status"] = "failed"
+        mark_agent_failed(
+            workflow_status,
+            "contradiction_detection",
+            error
+        )
 
-        workflow_status[
-            "contradiction_detection"
-        ]["error"] = str(error)
+        print(
+            f"\nContradiction Detection FAILED: {error}"
+        )
 
-        raise
+        raise RuntimeError(
+            f"Contradiction detection failed: {error}"
+        )
 
 
-    # ==========================================
-    # AGENT 3 - INVESTIGATION
-    # ==========================================
+    # ==================================================
+    # AGENT 3 - RESEARCH INVESTIGATION
+    # ==================================================
 
     try:
 
-        workflow_status[
+        print("\n" + "-" * 70)
+        print("[4/6] INVESTIGATING DIFFERENCES")
+        print("-" * 70)
+
+        mark_agent_running(
+            workflow_status,
             "investigation"
-        ]["status"] = "running"
+        )
 
-        workflow_status[
-            "investigation"
-        ]["started_at"] = get_timestamp()
+        result = investigate_difference(
 
-        print("\n[4/6] Investigating differences...")
+            results[
+                "paper_a_analysis"
+            ],
 
-        results[
-            "investigation_analysis"
-        ] = investigate_difference(
-
-            results["paper_a_analysis"],
-
-            results["paper_b_analysis"],
+            results[
+                "paper_b_analysis"
+            ],
 
             results[
                 "contradiction_analysis"
             ]
         )
 
-        workflow_status[
-            "investigation"
-        ]["status"] = "completed"
+        results[
+            "investigation_analysis"
+        ] = validate_agent_result(
+            result,
+            "Investigation Agent"
+        )
 
-        workflow_status[
+        mark_agent_completed(
+            workflow_status,
             "investigation"
-        ]["completed_at"] = get_timestamp()
+        )
+
+        print(
+            "[4/6] Investigation completed successfully."
+        )
 
     except Exception as error:
 
-        workflow_status[
-            "investigation"
-        ]["status"] = "failed"
+        mark_agent_failed(
+            workflow_status,
+            "investigation",
+            error
+        )
 
-        workflow_status[
-            "investigation"
-        ]["error"] = str(error)
+        print(
+            f"\nInvestigation FAILED: {error}"
+        )
 
-        raise
+        raise RuntimeError(
+            f"Investigation failed: {error}"
+        )
 
 
-    # ==========================================
-    # AGENT 4 - RELIABILITY
-    # ==========================================
+    # ==================================================
+    # AGENT 4 - EVIDENCE AND RELIABILITY
+    # ==================================================
 
     try:
 
-        workflow_status[
+        print("\n" + "-" * 70)
+        print("[5/6] ASSESSING EVIDENCE RELIABILITY")
+        print("-" * 70)
+
+        mark_agent_running(
+            workflow_status,
             "reliability"
-        ]["status"] = "running"
+        )
 
-        workflow_status[
-            "reliability"
-        ]["started_at"] = get_timestamp()
+        result = assess_reliability(
 
-        print("\n[5/6] Assessing evidence reliability...")
+            results[
+                "paper_a_analysis"
+            ],
 
-        results[
-            "reliability_analysis"
-        ] = assess_reliability(
-
-            results["paper_a_analysis"],
-
-            results["paper_b_analysis"],
+            results[
+                "paper_b_analysis"
+            ],
 
             results[
                 "contradiction_analysis"
@@ -273,50 +383,63 @@ def run_truthsplit_workflow(
             ]
         )
 
-        workflow_status[
-            "reliability"
-        ]["status"] = "completed"
+        results[
+            "reliability_analysis"
+        ] = validate_agent_result(
+            result,
+            "Evidence and Reliability Agent"
+        )
 
-        workflow_status[
+        mark_agent_completed(
+            workflow_status,
             "reliability"
-        ]["completed_at"] = get_timestamp()
+        )
+
+        print(
+            "[5/6] Reliability assessment completed successfully."
+        )
 
     except Exception as error:
 
-        workflow_status[
-            "reliability"
-        ]["status"] = "failed"
+        mark_agent_failed(
+            workflow_status,
+            "reliability",
+            error
+        )
 
-        workflow_status[
-            "reliability"
-        ]["error"] = str(error)
+        print(
+            f"\nReliability Assessment FAILED: {error}"
+        )
 
-        raise
+        raise RuntimeError(
+            f"Reliability assessment failed: {error}"
+        )
 
 
-    # ==========================================
+    # ==================================================
     # AGENT 5 - FINAL SYNTHESIS
-    # ==========================================
+    # ==================================================
 
     try:
 
-        workflow_status[
+        print("\n" + "-" * 70)
+        print("[6/6] CREATING FINAL SYNTHESIS")
+        print("-" * 70)
+
+        mark_agent_running(
+            workflow_status,
             "final_synthesis"
-        ]["status"] = "running"
+        )
 
-        workflow_status[
-            "final_synthesis"
-        ]["started_at"] = get_timestamp()
+        result = create_final_synthesis(
 
-        print("\n[6/6] Creating final synthesis...")
+            results[
+                "paper_a_analysis"
+            ],
 
-        results[
-            "final_synthesis"
-        ] = create_final_synthesis(
-
-            results["paper_a_analysis"],
-
-            results["paper_b_analysis"],
+            results[
+                "paper_b_analysis"
+            ],
 
             results[
                 "contradiction_analysis"
@@ -331,34 +454,70 @@ def run_truthsplit_workflow(
             ]
         )
 
-        workflow_status[
+        results[
             "final_synthesis"
-        ]["status"] = "completed"
+        ] = validate_agent_result(
+            result,
+            "Final Synthesis Agent"
+        )
 
-        workflow_status[
+        mark_agent_completed(
+            workflow_status,
             "final_synthesis"
-        ]["completed_at"] = get_timestamp()
+        )
+
+        print(
+            "[6/6] Final synthesis completed successfully."
+        )
 
     except Exception as error:
 
-        workflow_status[
-            "final_synthesis"
-        ]["status"] = "failed"
+        mark_agent_failed(
+            workflow_status,
+            "final_synthesis",
+            error
+        )
 
-        workflow_status[
-            "final_synthesis"
-        ]["error"] = str(error)
+        print(
+            f"\nFinal Synthesis FAILED: {error}"
+        )
 
-        raise
+        raise RuntimeError(
+            f"Final synthesis failed: {error}"
+        )
 
+
+    # ==================================================
+    # WORKFLOW COMPLETED
+    # ==================================================
 
     print("\n" + "=" * 70)
-    print("TRUTHSPLIT AGENT ORCHESTRATOR COMPLETED")
+    print("TRUTHSPLIT AGENT ORCHESTRATOR COMPLETED SUCCESSFULLY")
     print("=" * 70)
+
+    print(
+        "\nCompleted agents:"
+    )
+
+    for agent_key, status in workflow_status.items():
+
+        print(
+            f"- {agent_key}: "
+            f"{status['status']}"
+        )
 
     return {
 
-        "workflow_status": workflow_status,
+        "success": True,
+
+        "workflow_status": {
+
+            "success": True,
+
+            "status": "completed",
+
+            "agents": workflow_status
+        },
 
         "results": results
     }

@@ -1,5 +1,6 @@
 import os
 import time
+
 from dotenv import load_dotenv
 from google import genai
 
@@ -18,9 +19,10 @@ load_dotenv()
 GEMINI_API_KEY = os.getenv("GEMINI_API_KEY")
 
 if not GEMINI_API_KEY:
+
     raise ValueError(
         "GEMINI_API_KEY was not found. "
-        "Add it to your .env file."
+        "Add GEMINI_API_KEY to your environment variables."
     )
 
 
@@ -34,41 +36,74 @@ client = genai.Client(
 
 
 # ============================================================
-# AVAILABLE MODELS
+# AVAILABLE GEMINI MODELS
 # ============================================================
 
-# Try the preferred model first.
-# If it hits quota, immediately move to the fallback.
-
 MODELS = [
-    "gemini-3.6-flash",
-    "gemini-3.5-flash-lite",
+
+    "gemini-2.5-flash",
+
+    "gemini-2.5-flash-lite",
+
+    "gemini-2.0-flash"
 ]
 
 
 # ============================================================
-# HELPER FUNCTION
+# ERROR DETECTION
 # ============================================================
 
 def is_quota_error(error) -> bool:
-    """
-    Check whether the Gemini error is a quota
-    or rate-limit error.
-    """
 
     error_text = str(error).lower()
 
     quota_keywords = [
+
         "429",
+
         "resource_exhausted",
+
         "quota exceeded",
+
         "rate limit",
-        "too many requests",
+
+        "too many requests"
+
     ]
 
     return any(
+
         keyword in error_text
+
         for keyword in quota_keywords
+
+    )
+
+
+def is_model_error(error) -> bool:
+
+    error_text = str(error).lower()
+
+    model_keywords = [
+
+        "404",
+
+        "not found",
+
+        "model not found",
+
+        "unsupported model",
+
+        "invalid model"
+
+    ]
+
+    return any(
+
+        keyword in error_text
+
+        for keyword in model_keywords
+
     )
 
 
@@ -80,31 +115,25 @@ def ask_llm(
     prompt: str,
     max_retries: int = 2
 ) -> str:
-    """
-    Send a prompt to Gemini.
-
-    Strategy:
-    1. Try the preferred model.
-    2. If quota/rate limit occurs, immediately
-       switch to the next model.
-    3. For other temporary errors, retry.
-    """
 
     last_error = None
 
-    print("\n" + "=" * 60)
-    print("SENDING REQUEST TO GEMINI")
-    print("=" * 60)
+    print("\n" + "=" * 70)
+    print("GEMINI AI REQUEST STARTED")
+    print("=" * 70)
 
     print(
-        f"Prompt size: {len(prompt):,} characters"
+        f"Prompt size: "
+        f"{len(prompt):,} characters"
     )
 
     for model_name in MODELS:
 
-        print("\n" + "-" * 60)
-        print(f"Trying model: {model_name}")
-        print("-" * 60)
+        print("\n" + "-" * 70)
+        print(
+            f"TRYING MODEL: {model_name}"
+        )
+        print("-" * 70)
 
         for attempt in range(
             1,
@@ -113,19 +142,26 @@ def ask_llm(
 
             try:
 
-                if attempt > 1:
-                    print(
-                        f"Retry attempt "
-                        f"{attempt}/{max_retries}"
-                    )
-
-                # Send request to Gemini
-                response = client.models.generate_content(
-                    model=model_name,
-                    contents=prompt
+                print(
+                    f"Attempt "
+                    f"{attempt}/{max_retries}"
                 )
 
-                # Get response text
+                request_start = time.time()
+
+                response = client.models.generate_content(
+
+                    model=model_name,
+
+                    contents=prompt
+
+                )
+
+                request_time = (
+                    time.time()
+                    - request_start
+                )
+
                 response_text = getattr(
                     response,
                     "text",
@@ -139,9 +175,16 @@ def ask_llm(
                     )
 
                 print(
-                    f"Success with model: "
+                    f"SUCCESS WITH MODEL: "
                     f"{model_name}"
                 )
+
+                print(
+                    f"Response time: "
+                    f"{request_time:.2f} seconds"
+                )
+
+                print("=" * 70)
 
                 return response_text.strip()
 
@@ -150,39 +193,62 @@ def ask_llm(
                 last_error = error
 
                 print(
-                    f"Error with {model_name}:"
+                    f"\nERROR WITH MODEL: "
+                    f"{model_name}"
                 )
 
-                print(error)
+                print(
+                    f"Error type: "
+                    f"{type(error).__name__}"
+                )
+
+                print(
+                    f"Error message: "
+                    f"{str(error)}"
+                )
 
                 # ============================================
-                # QUOTA ERROR
+                # QUOTA / RATE LIMIT
                 # ============================================
 
                 if is_quota_error(error):
 
                     print(
-                        "\nQuota or rate limit reached "
-                        f"for {model_name}."
+                        "\nQuota or rate limit reached."
                     )
 
                     print(
-                        "Skipping immediately to the "
-                        "next available model..."
+                        "Moving immediately to "
+                        "the next model."
                     )
 
-                    # Do NOT wait 55 seconds.
-                    # Immediately try the next model.
                     break
 
                 # ============================================
-                # OTHER ERRORS
+                # MODEL NOT AVAILABLE
+                # ============================================
+
+                if is_model_error(error):
+
+                    print(
+                        "\nThis model is not available."
+                    )
+
+                    print(
+                        "Moving immediately to "
+                        "the next model."
+                    )
+
+                    break
+
+                # ============================================
+                # TEMPORARY ERROR
                 # ============================================
 
                 if attempt < max_retries:
 
                     print(
-                        "\nTemporary error detected."
+                        "\nTemporary request failure."
                     )
 
                     print(
@@ -198,17 +264,22 @@ def ask_llm(
                         f"{model_name}."
                     )
 
-        # Move to next model
         print(
-            f"\nTrying next fallback model..."
+            "\nTrying the next available model..."
         )
 
     # ========================================================
     # ALL MODELS FAILED
     # ========================================================
 
+    print("\n" + "=" * 70)
+    print("ALL GEMINI MODELS FAILED")
+    print("=" * 70)
+
     raise Exception(
+
         "Gemini AI request failed after trying "
         "all available models. "
-        f"Last error: {last_error}"
+        f"Last error: {str(last_error)}"
+
     )

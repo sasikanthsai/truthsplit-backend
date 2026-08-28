@@ -4,27 +4,72 @@ from app.services.llm_service import ask_llm
 from app.services.json_service import parse_json_response
 
 
+def safe_json(data, max_chars=12000):
+    """
+    Convert data to JSON and prevent the prompt from becoming too large.
+    """
+    try:
+        text = json.dumps(data, indent=2, default=str)
+
+        if len(text) > max_chars:
+            return (
+                text[:max_chars]
+                + "\n\n[Content truncated for reliability analysis]"
+            )
+
+        return text
+
+    except Exception as error:
+
+        print(f"JSON conversion error: {error}")
+
+        return str(data)[:max_chars]
+
+
+def get_default_reliability():
+    return {
+        "evidence_strength": "insufficient_information",
+        "methodology_assessment": "Not clearly stated",
+        "evidence_assessment": "Not clearly stated",
+        "limitations_assessment": "Not clearly stated",
+        "overall_reason": "Not clearly stated"
+    }
+
+
 def assess_reliability(
     paper_a: dict,
     paper_b: dict,
     contradiction_result: dict,
     investigation_result: dict
 ) -> dict:
-    """
-    Assess the reliability and evidence strength of both papers.
-    """
 
-    prompt = f"""
+    print("\n" + "=" * 70)
+    print("STARTING EVIDENCE AND RELIABILITY AGENT")
+    print("=" * 70)
+
+    try:
+
+        paper_a_json = safe_json(paper_a, 8000)
+        paper_b_json = safe_json(paper_b, 8000)
+        contradiction_json = safe_json(
+            contradiction_result,
+            6000
+        )
+        investigation_json = safe_json(
+            investigation_result,
+            6000
+        )
+
+        prompt = f"""
 You are the Evidence and Reliability Agent in an
 Agentic AI research system called TruthSplit.
 
 Evaluate how strongly the conclusions of two research
 papers are supported.
 
-You MUST NOT decide that one paper is absolutely true
-or false.
+Do NOT decide that either paper is absolutely true or false.
 
-Consider:
+Evaluate:
 
 - Methodology appropriateness
 - Strength of evidence
@@ -34,7 +79,7 @@ Consider:
 - Reported limitations
 - Whether conclusions are proportional to evidence
 
-For each paper, evidence_strength must be exactly one of:
+For each paper, evidence_strength MUST be exactly one of:
 
 - strong
 - moderate
@@ -69,65 +114,83 @@ Use exactly this structure:
 
 Rules:
 
-1. Use only provided information.
+1. Use only the information provided below.
 2. Do not invent evidence.
 3. Do not declare absolute truth.
 4. Stronger support does not mean absolute truth.
-5. If information is missing, state it.
-6. confidence must be between 0 and 100.
+5. If information is missing, explicitly state it.
+6. confidence must be an integer between 0 and 100.
 7. Return JSON only.
+8. Do not include markdown or explanations outside JSON.
 
 PAPER A:
-
-{json.dumps(paper_a, indent=2)}
+{paper_a_json}
 
 PAPER B:
-
-{json.dumps(paper_b, indent=2)}
+{paper_b_json}
 
 CONTRADICTION ANALYSIS:
-
-{json.dumps(contradiction_result, indent=2)}
+{contradiction_json}
 
 INVESTIGATION ANALYSIS:
-
-{json.dumps(investigation_result, indent=2)}
+{investigation_json}
 """
 
-    print("\nStarting Evidence and Reliability Agent...")
-
-    try:
+        print("\nSending reliability analysis request to LLM...")
+        print(
+            f"Reliability prompt size: "
+            f"{len(prompt):,} characters"
+        )
 
         response = ask_llm(prompt)
 
+        print("LLM reliability response received.")
+
         result = parse_json_response(response)
 
-        default_reliability = {
-            "evidence_strength":
-                "insufficient_information",
+        if not isinstance(result, dict):
 
-            "methodology_assessment":
-                "Not clearly stated",
+            raise ValueError(
+                "Reliability Agent returned invalid JSON data."
+            )
 
-            "evidence_assessment":
-                "Not clearly stated",
+        default_reliability = get_default_reliability()
 
-            "limitations_assessment":
-                "Not clearly stated",
+        # ==========================================
+        # VALIDATE PAPER A
+        # ==========================================
 
-            "overall_reason":
-                "Not clearly stated"
-        }
+        if (
+            "paper_a_reliability" not in result
+            or not isinstance(
+                result["paper_a_reliability"],
+                dict
+            )
+        ):
 
-        if "paper_a_reliability" not in result:
             result["paper_a_reliability"] = (
                 default_reliability.copy()
             )
 
-        if "paper_b_reliability" not in result:
+        # ==========================================
+        # VALIDATE PAPER B
+        # ==========================================
+
+        if (
+            "paper_b_reliability" not in result
+            or not isinstance(
+                result["paper_b_reliability"],
+                dict
+            )
+        ):
+
             result["paper_b_reliability"] = (
                 default_reliability.copy()
             )
+
+        # ==========================================
+        # FILL MISSING FIELDS
+        # ==========================================
 
         for paper_key in [
             "paper_a_reliability",
@@ -139,7 +202,40 @@ INVESTIGATION ANALYSIS:
             ):
 
                 if key not in result[paper_key]:
+
                     result[paper_key][key] = value
+
+        # ==========================================
+        # VALIDATE EVIDENCE STRENGTH
+        # ==========================================
+
+        allowed_strengths = [
+            "strong",
+            "moderate",
+            "limited",
+            "insufficient_information"
+        ]
+
+        for paper_key in [
+            "paper_a_reliability",
+            "paper_b_reliability"
+        ]:
+
+            strength = result[
+                paper_key
+            ].get("evidence_strength")
+
+            if strength not in allowed_strengths:
+
+                result[
+                    paper_key
+                ]["evidence_strength"] = (
+                    "insufficient_information"
+                )
+
+        # ==========================================
+        # REQUIRED TOP LEVEL FIELDS
+        # ==========================================
 
         required_fields = [
             "comparative_assessment",
@@ -151,71 +247,77 @@ INVESTIGATION ANALYSIS:
         for field in required_fields:
 
             if field not in result:
+
                 result[field] = "Not clearly stated"
 
-        if "confidence" not in result:
-            result["confidence"] = 0
+        # ==========================================
+        # CONFIDENCE VALIDATION
+        # ==========================================
+
+        try:
+
+            confidence = int(
+                result.get("confidence", 0)
+            )
+
+            confidence = max(
+                0,
+                min(100, confidence)
+            )
+
+        except Exception:
+
+            confidence = 0
+
+        result["confidence"] = confidence
 
         print(
-            "Evidence and reliability assessment completed."
+            "\nEvidence and reliability assessment "
+            "completed successfully."
         )
+
+        print("=" * 70)
 
         return result
 
     except Exception as error:
 
+        print("\n" + "=" * 70)
+        print("RELIABILITY AGENT ERROR")
+        print("=" * 70)
+
         print(
-            f"Reliability assessment failed: {error}"
+            f"Error Type: {type(error).__name__}"
         )
+
+        print(
+            f"Error Message: {str(error)}"
+        )
+
+        print("=" * 70)
 
         return {
             "error": str(error),
 
-            "paper_a_reliability": {
-                "evidence_strength":
-                    "insufficient_information",
+            "paper_a_reliability": (
+                get_default_reliability()
+            ),
 
-                "methodology_assessment":
-                    "Not clearly stated",
-
-                "evidence_assessment":
-                    "Not clearly stated",
-
-                "limitations_assessment":
-                    "Not clearly stated",
-
-                "overall_reason":
-                    "Analysis unavailable"
-            },
-
-            "paper_b_reliability": {
-                "evidence_strength":
-                    "insufficient_information",
-
-                "methodology_assessment":
-                    "Not clearly stated",
-
-                "evidence_assessment":
-                    "Not clearly stated",
-
-                "limitations_assessment":
-                    "Not clearly stated",
-
-                "overall_reason":
-                    "Analysis unavailable"
-            },
+            "paper_b_reliability": (
+                get_default_reliability()
+            ),
 
             "comparative_assessment":
-                "Analysis unavailable",
+                "Reliability analysis could not be completed.",
 
             "stronger_current_support":
                 "insufficient_information",
 
             "reason_for_comparison":
-                "Not clearly stated",
+                "Reliability analysis failed.",
 
             "caution":
-                "Reliability analysis failed.",
+                "The reliability assessment could not be completed.",
 
             "confidence": 0
         }
